@@ -1,0 +1,192 @@
+PlusW Technical Class #5 NOTES:
+
+Volumes vs. Bind Mounts:::::::::::::::::::::::::::::::::::::::::::::::::::::::::::
+Both used for backups
+Volumes always managed by docker, stored at /var/lib/docker/volumes.
+Bind Mounts attaches a docker folder to ANY folder on your host machine. 
+
+Main docker volume commands:
+docker volume create mydata
+docker volume ls
+docker volume inspect mydat
+docker volume rm mydata
+
+
+Bind mount command: (REMEMBER: HOST:VM)
+docker run -d --name web -p 8080:80 \
+-v webdata:/usr/share/nginx/html nginx
+# Bind mount from a host folder
+docker run -d -v $(pwd)/site:/usr/share/nginx/html nginx
+
+Different ways / syntax to mount data.
+-v:
+ -v mydata:/data
+Volume with --mount:
+ --mount type=volume,src=mydata,dst=/data
+Read-only:
+ -v mydata:/data:ro
+Bind with --mount:
+ --mount type=bind,src=$(pwd),dst=/data
+
+Mounting can allow sharing data b/w containers, as well as backing up data.
+
+EG: write in one and read in another:
+docker run --rm -v shared:/data alpine \
+sh -c "echo hello > /data/msg.txt"
+docker run --rm -v shared:/data alpine \
+cat /data/msg.txt
+NOTE: --rm means a container should be auto-deleted as soon as it stops
+
+PostgreSQL with a volume below:
+docker volume create pgdata
+docker run -d --name pg \
+-e POSTGRES_PASSWORD=secret \
+-v pgdata:/var/lib/postgresql/data \
+-p 5432:5432 postgres:16
+
+Multi-Stage Builds :::::::::::::::::::::::::::::::::::::::::::::::::::::::::::
+
+Multi-Stage builds are when you keep all the build and compile files (Multiple FROM lines in Dockerfile) in one container to just setup / compile / install the project. 
+OUTPUT is the final ready-to-run app
+THEN
+The other container only holds the read-to-run files, and runs it! 
+This way, optimized final docker image. (smaller and safer - fewer files == fewer vulnerabilities to exploit)
+
+EG: (in one dockerfile)
+FROM alpine AS build
+RUN echo "built" > /out.txt
+FROM alpine
+COPY --from=build /out.txt /out.txt
+CMD ["cat", "/out.txt"]
+
+NOTE: build is the name of stage 1 (AS build), which we use in stage to, which only takes out.txt from stage 1 (COPY --from)
+
+COPY --from=build /a /b [[Copy from the stage named build]]
+COPY --from=0 /a /b [[Copy from the first stage by number]]
+COPY --from=nginx /etc/nginx /x [[external image file copy]]
+
+How to further reduce docker image size (for faster pulling, starting, recovery)
+- use "slim" version of images that don't have useless GUI etc. files
+- keep compilers out of final stage
+- use pip install --no-cache-dir
+- Add a .dockerignore file
+- combine related RUN commands
+
+
+SAMPLE: OPTIMIZED DOCKER FILE:
+FROM python:3.12 AS builder (stage 1)
+WORKDIR /app (active working directory inside container (pwd), all RUNS, CMD, ENTRYPOINT, COPY, ADD below run from here)
+COPY requirements.txt . (copy from locaiton of dockerfile to be run to root workdir)
+RUN pip install --no-cache-dir --prefix=/install -r requirements.txt (no cache dir does not cache installed files, --prefix=/install means custom install location for python libs)
+FROM python:3.12-slim (next stage, slim image)
+WORKDIR /app
+COPY --from=builder /install /usr/local (copy pip installed files and usr/local holds software, libraries, and data installed manually by the system administrator rather than through the operating system's standard package manager (like apt or dnf).)
+COPY . . (copy everything in current dockerfile run location to the container)
+EXPOSE 5000 (Allow communication to VM through port 5000 (accessing 5000 on host will auto tunnel to port 5000 in VM)
+CMD ["python", "app.py"] (run app.py once container ready)
+
+You can then compare different builds:
+
+docker build -t flask-single -f Dockerfile.single .
+docker build -t flask-multi .
+docker images | grep flask
+
+Docker Compose Fundamentals:::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::
+
+Used for multi-container apps  eg: Flask App for server with DB service using PostGresSQL (persisted using a data volume)
+
+Compose files ALWAYS use spaces, never tabs.
+
+(We have services at top level, build: . means build from dockerfile in current dir)
+We have environment variables, depends on makes the dependee load first)
+
+
+_______________________________________________________________________________
+services:
+  web:
+    build: .
+    ports:
+      - "5000:5000"
+    environment:
+      DB_HOST: db
+      DB_NAME: ${POSTGRES_DB:-appdb}
+      DB_USER: ${POSTGRES_USER:-appuser}
+      DB_PASSWORD: ${POSTGRES_PASSWORD:-secret}
+    depends_on:
+      db:
+        condition: service_healthy
+
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-appdb}
+      POSTGRES_USER: ${POSTGRES_USER:-appuser}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-secret}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U appuser -d appdb"]
+      interval: 5s
+      retries: 5
+
+volumes:
+  pgdata: 
+
+(Leaving pgdata: empty leads to default storage path, elave it as is)
+_______________________________________________________________________________
+
+### BELOW RUNNING STEPS:
+ 
+Creating and connecting to EC2 Instance
+ 
+ 
+QUICK DOCKER SETUP
+Before running anything, always running sudo apt update AND sudo apt-get update AND sudo apt install docker.io -y
+Then enabling with:
+•	sudo systemctl start docker && sudo systemctl enable docker 
+•	docker –versio
+•	n
+•	sudo systemctl is-active docker
+•	sudo usermod -aG docker $USER
+•	newgrp docker 
+•	docker ps (just to check if no sudo needed anymore)
+
+Setting up github repo for class assignment submission:
+ 
+Setting up repo dir structure and populating files (Code from slides) 
+ 
+ 
+When I tried to use docker compose, faced an issue, docker compose not found. I then had to:
+•	sudo apt-get update
+•	sudo apt-get install docker-compose-v2
+For it to finally work
+Another error in slides, we have made a Dockerfile but are using docker compose command. 
+I will ignore this and use the following commands instead:
+The build succeeded using the command: 
+•	docker build -t class-five .
+ 
+BUT, this is deprecated, correct way is: 
+	sudo apt-get install -y docker-buildx
+	docker buildx version
+	THEN SAME AS BEFORE: docker build -t class-five .
+ 
+	Then I run it with $ docker run -d --name class-five-app -p 5000:5000 class-five:latest
+	I realize I had to make the docker compose file myself using the slide’s earlier pages. So I pulled down my container:
+	docker rm -f class-five-app
+	And my image too:
+	docker rmi class-five:latest
+	To ensure compose worked as expected, I used the command: docker compose config –quiet
+	Then the commands below:
+	docker compose up -d –build
+	docker compose ps # shows working two services  
+ I can now visit the website:
+ 
+Each refresh adds a new counter to the Visits: count.
+	Docker compose logs -f web show me the logs of the web service in my compose file (-f is for consistent nonstop live log checking) 
+ 
+Now I will close / stop the container (NOT delete) then restart, data must have persisted in my docker volume  pgdata
+	docker compose down
+ 
+	And again, I will use docker compose up.
+	Now when I revisit the page, I see the count was safely stored in my volume! Count continues from last time (6 + 1 = 7 now)
+ 
