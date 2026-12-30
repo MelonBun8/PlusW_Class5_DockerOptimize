@@ -190,3 +190,8 @@ Now I will close / stop the container (NOT delete) then restart, data must have 
 	And again, I will use docker compose up.
 	Now when I revisit the page, I see the count was safely stored in my volume! Count continues from last time (6 + 1 = 7 now)
  
+NOTES:
+-- build during docker compose is to ensure cached images aren't used every compose (necessary if Dockerfile or local code files changed)
+docker compose up and down are folder / directory specific, so you can use the commands without specifying a particular "compose project tag" like in images or containers. 
+Lastly you can go out of folder during composition by using some arguments: (AI Gen below:):
+using -f / --file (to point to the YAML file) and --project-directory (to control where build: . and relative paths resolve), plus -p / --project-name so the project name doesn't default to whatever random folder you're sitting in.
